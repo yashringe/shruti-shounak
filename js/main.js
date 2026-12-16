@@ -1,0 +1,306 @@
+/* Shruti & Shounak — invitation behaviour */
+(() => {
+  "use strict";
+  const L = window.LAYOUT || {}, C = window.SITE_CONFIG || {};
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const IMG = "assets/img/layers/";
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const place = (el, p) => { if (!el || !p) return; Object.assign(el.style, { left: p.x + "%", top: p.y + "%", width: p.w + "%", height: p.h + "%" }); };
+  const img = (file, cls) => { const i = new Image(); i.src = IMG + file; i.alt = ""; i.decoding = "async"; i.draggable = false; if (cls) i.className = cls; return i; };
+
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  window.scrollTo(0, 0);
+
+  let opened = false;
+
+  /* ---------------- layered scenes (door + names frame) ---------------- */
+  function buildToran(box, cfg) {
+    cfg.pieces.forEach(p => {
+      const i = img(p.file, "sw"); place(i, p);
+      i.style.setProperty("--ox", p.ox + "%"); i.style.setProperty("--oy", p.oy + "%");
+      i.style.setProperty("--amp", (p.kind === "leaf" ? rnd(2.4, 3.8) : rnd(1.5, 2.5)).toFixed(2) + "deg");
+      i.style.setProperty("--dur", rnd(2.8, 4.4).toFixed(2) + "s");
+      i.style.setProperty("--del", (-rnd(0, 4.4)).toFixed(2) + "s");
+      box.appendChild(i);
+    });
+    const g = img(cfg.garland.file); place(g, cfg.garland); box.appendChild(g);   // garland on top hides the joints
+  }
+  function buildLamps(box, lamps) {
+    lamps.forEach(p => {
+      const i = img(p.file); place(i, p);
+      i.style.setProperty("--ox", p.ox + "%");
+      i.style.setProperty("--dur", rnd(5, 6.6).toFixed(2) + "s");
+      i.style.setProperty("--del", (-rnd(0, 6)).toFixed(2) + "s");
+      box.appendChild(i);
+    });
+  }
+  $$(".scene[data-scene]").forEach(sc => {
+    const cfg = L[sc.dataset.scene]; if (!cfg) return;
+    sc.style.setProperty("--ar", cfg.ar);
+    const t = $(".toran", sc); if (t && cfg.pieces) buildToran(t, cfg);
+    const lp = $(".lamps", sc); if (lp && cfg.lamps) buildLamps(lp, cfg.lamps);
+    if (cfg.panels) { place($(".door-panel.left", sc), cfg.panels.left); place($(".door-panel.right", sc), cfg.panels.right); }
+  });
+  $$("[data-map]").forEach(a => { a.href = C.mapUrl || "#"; });
+
+  /* ---------------- videos: load near the viewport, play while visible ---------------- */
+  const loadV = v => { if (v && !v.getAttribute("src")) { v.src = v.dataset.src; v.load(); } };
+  const playV = v => { if (!v) return; loadV(v); if (v.hasAttribute("data-once") && v.ended) v.currentTime = 0; const p = v.play(); if (p) p.catch(() => {}); };
+  /* ---------------- the deck: one gesture = one scene ---------------- */
+  const stage = $("#invite"), panels = $$(".panel"), dots = $(".dots");
+  let cur = 0, busy = false;
+  panels[0]._on = false;
+  panels.forEach((p, i) => {
+    const b = document.createElement("button"); b.type = "button";
+    b.setAttribute("aria-label", p.getAttribute("aria-label") || "Section " + (i + 1));
+    b.addEventListener("click", () => go(i)); dots.appendChild(b);
+  });
+  const markDots = () => $$("button", dots).forEach((b, i) => b.setAttribute("aria-current", i === cur ? "true" : "false"));
+  const warm = i => [i - 1, i, i + 1, i + 2].forEach(k => { const p = panels[k]; const v = p && $("video", p); if (v) loadV(v); });
+  function go(i) {
+    if (!opened || busy || i === cur || i < 0 || i >= panels.length) return;
+    busy = true;
+    const from = panels[cur], to = panels[i];
+    from.classList.remove("current"); from.classList.add("leaving");
+    to.classList.remove("in"); to.classList.add("current", "entering"); to._on = true;
+    const sc = $(".scroller", to); if (sc) sc.scrollTop = 0;
+    const v = $("video", to); if (v) { loadV(v); if (v.hasAttribute("data-once")) v.currentTime = 0; const p = v.play(); if (p) p.catch(() => {}); }
+    cur = i; markDots(); warm(i);
+    setTimeout(() => to.classList.add("in"), reduce ? 0 : 950);
+    setTimeout(() => {
+      from.classList.remove("leaving", "in"); from._on = false;
+      const fv = $("video", from); if (fv) fv.pause();
+      to.classList.remove("entering"); busy = false;
+    }, reduce ? 60 : 1600);
+  }
+  const step = d => go(cur + d);
+  const scrollerOf = t => t && t.closest ? t.closest(".scroller") : null;
+  const canScroll = (sc, d) => d > 0 ? sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1 : sc.scrollTop > 0;
+
+  // mouse wheel / trackpad: the first movement of a gesture turns the page, the rest of that gesture is ignored
+  let wAcc = 0, wLast = 0, wUsed = false;
+  stage.addEventListener("wheel", e => {
+    if (!opened) return;
+    const now = performance.now(), d = Math.sign(e.deltaY);
+    if (now - wLast > 240) { wAcc = 0; wUsed = false; }
+    wLast = now;
+    const sc = scrollerOf(e.target);
+    if (sc && d && canScroll(sc, d)) { wUsed = true; return; }          // let the RSVP page scroll
+    e.preventDefault();
+    if (wUsed || busy || !d) { wUsed = wUsed || busy; return; }
+    wAcc += e.deltaY;
+    if (Math.abs(wAcc) > 12) { wUsed = true; step(wAcc > 0 ? 1 : -1); }
+  }, { passive: false });
+
+  // touch: any vertical swipe, light or strong, moves exactly one scene
+  let tY = null, tX = 0, tSc = null, tTop = 0;
+  stage.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) { tY = null; return; }
+    tY = e.touches[0].clientY; tX = e.touches[0].clientX; tSc = scrollerOf(e.target); tTop = tSc ? tSc.scrollTop : 0;
+  }, { passive: true });
+  stage.addEventListener("touchmove", e => { if (opened && !tSc) e.preventDefault(); }, { passive: false });
+  stage.addEventListener("touchend", e => {
+    if (tY === null || !opened) return;
+    const t = e.changedTouches[0], dy = tY - t.clientY, dx = tX - t.clientX; tY = null;
+    if (Math.abs(dy) < 26 || Math.abs(dy) < Math.abs(dx)) return;
+    const d = dy > 0 ? 1 : -1;
+    if (tSc) { if (d < 0 && tTop <= 0 && tSc.scrollTop <= 0) step(-1); else if (d > 0 && !canScroll(tSc, 1) && tSc.scrollHeight <= tSc.clientHeight + 1) step(1); return; }
+    step(d);
+  }, { passive: true });
+
+  // keyboard
+  addEventListener("keydown", e => {
+    if (!opened || /INPUT|TEXTAREA|SELECT|BUTTON|A/.test((e.target.tagName || "")) && e.key === " ") return;
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName || "")) return;
+    if (["ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); step(1); }
+    else if (["ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); step(-1); }
+    else if (e.key === "Home") go(0); else if (e.key === "End") go(panels.length - 1);
+  });
+  const hint = $(".scroll-hint");
+  if (hint) { $("span", hint).textContent = matchMedia("(pointer: coarse)").matches ? "Swipe up" : "Scroll"; hint.addEventListener("click", () => step(1)); }
+
+  // the base: a golden rangoli drawn once
+  (() => {
+    let g = "";
+    for (let i = 0; i < 16; i++) g += `<ellipse cx="100" cy="52" rx="9" ry="30" transform="rotate(${i * 22.5} 100 100)"/>`;
+    for (let i = 0; i < 8; i++) g += `<path d="M100 8 L108 30 L100 40 L92 30Z" transform="rotate(${i * 45 + 22.5} 100 100)"/>`;
+    for (let i = 0; i < 32; i++) { const a = i * Math.PI / 16; g += `<circle cx="${(100 + 92 * Math.cos(a)).toFixed(1)}" cy="${(100 + 92 * Math.sin(a)).toFixed(1)}" r="1.6" fill="#e7b75b" stroke="none"/>`; }
+    $(".base").innerHTML = `<svg viewBox="0 0 200 200" fill="none" stroke="#e7b75b" stroke-width=".7"><circle cx="100" cy="100" r="96"/><circle cx="100" cy="100" r="84"/><circle cx="100" cy="100" r="22"/><circle cx="100" cy="100" r="12"/>${g}</svg>`;
+  })();
+
+  /* ---------------- music ---------------- */
+  const btn = $("#music"), au = $("#bgm");
+  let musicOK = false, wantMusic = false;
+  const setPressed = on => { btn.setAttribute("aria-pressed", on ? "true" : "false"); btn.setAttribute("aria-label", on ? "Pause music" : "Play music"); };
+  if (C.music) {
+    fetch(C.music, { method: "HEAD" }).then(r => { if (r.ok) { musicOK = true; au.src = C.music; au.preload = "auto"; btn.hidden = false; } }).catch(() => {});
+  }
+  function startMusic() {
+    if (!musicOK) return;
+    au.volume = .55; wantMusic = true;
+    const p = au.play(); if (p) p.then(() => setPressed(true)).catch(() => setPressed(false));
+  }
+  btn.addEventListener("click", () => {
+    if (au.paused) startMusic(); else { au.pause(); wantMusic = false; setPressed(false); }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { if (!au.paused) au.pause(); }
+    else if (wantMusic) au.play().catch(() => {});
+  });
+
+  /* ---------------- door ---------------- */
+  const door = $("#door"), cover = $("#cover");
+  let opening = false;
+  function openDoor() {
+    if (opening) return; opening = true;
+    startMusic();                                   // inside the tap, so browsers allow sound
+    const cv = $("video", cover); loadV(cv); const p = cv.play(); if (p) p.catch(() => {});
+    door.classList.add("open");
+    const t1 = reduce ? 30 : 1300, t2 = reduce ? 60 : 2900;
+    setTimeout(() => door.classList.add("enter"), t1);
+    setTimeout(() => { opened = true; cover.classList.add("in"); cover._on = true; dots.hidden = false; markDots(); warm(0); fx.refresh(); }, t1 + 500);
+    setTimeout(() => { door.classList.add("gone"); document.body.classList.remove("locked"); door.setAttribute("aria-hidden", "true"); }, t2);
+  }
+  door.addEventListener("click", openDoor);
+  door.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDoor(); } });
+
+  /* ---------------- canvas effects: petals + birds ---------------- */
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+  function Petals(cv) {
+    const colors = (cv.dataset.colors || "#e8476a,#f49ab0").split(",");
+    let W = 0, H = 0, P = [];
+    const make = (anywhere) => ({
+      x: rnd(0, W), y: anywhere ? rnd(-H * .1, H) : rnd(-H * .15, -10), s: rnd(.011, .02) * W,
+      vy: rnd(.35, .75) * (H / 800), vx: rnd(-.2, .25), rot: rnd(0, 6.28), vr: rnd(-.03, .03),
+      ph: rnd(0, 6.28), vph: rnd(.02, .05), c: colors[(Math.random() * colors.length) | 0], a: rnd(.75, 1)
+    });
+    return {
+      resize() { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; const n = Math.round(Math.min(26, W * H / 16000)); P = Array.from({ length: n }, () => make(true)); },
+      step(ctx) {
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+        for (const p of P) {
+          p.ph += p.vph; p.y += p.vy; p.x += p.vx + Math.sin(p.ph) * .45; p.rot += p.vr;
+          if (p.y > H + 20 || p.x < -30 || p.x > W + 30) Object.assign(p, make(false));
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.scale(1, .45 + .55 * Math.abs(Math.sin(p.ph)));
+          ctx.globalAlpha = p.a; ctx.fillStyle = p.c; const s = p.s;
+          ctx.beginPath(); ctx.moveTo(0, -s); ctx.bezierCurveTo(s * .9, -s * .7, s * .8, s * .6, 0, s); ctx.bezierCurveTo(-s * .8, s * .6, -s * .9, -s * .7, 0, -s); ctx.fill();
+          ctx.globalAlpha = p.a * .35; ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(-s * .2, -s * .2, s * .18, s * .45, .3, 0, 6.28); ctx.fill();
+          ctx.restore();
+        }
+      }
+    };
+  }
+  function Birds(cv) {
+    let W = 0, H = 0, flock = [], next = 0;
+    const spawn = t => {
+      const dir = Math.random() < .5 ? 1 : -1, y0 = rnd(.05, .2) * H, n = 3 + (Math.random() * 3 | 0), sp = rnd(.55, .9) * (W / 400);
+      flock = Array.from({ length: n }, (_, i) => ({ x: dir > 0 ? -20 - i * rnd(14, 26) : W + 20 + i * rnd(14, 26), y: y0 + rnd(-.03, .03) * H, s: rnd(.018, .026) * W, ph: rnd(0, 6.28), vph: rnd(.16, .22), vx: dir * sp * rnd(.9, 1.1), vy: rnd(-.08, .02) }));
+      next = t + rnd(7000, 11000);
+    };
+    return {
+      resize() { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; },
+      step(ctx, t) {
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+        if (!flock.length && t > next) spawn(t);
+        ctx.strokeStyle = "rgba(25, 30, 50, .78)"; ctx.lineCap = "round";
+        for (const b of flock) {
+          b.x += b.vx; b.y += b.vy + Math.sin(b.ph) * .15; b.ph += b.vph; const w = Math.sin(b.ph) * b.s * .55;
+          ctx.lineWidth = Math.max(1.2, b.s * .1);
+          ctx.beginPath(); ctx.moveTo(b.x - b.s, b.y - w); ctx.quadraticCurveTo(b.x - b.s * .45, b.y - b.s * .15 - w * .3, b.x, b.y);
+          ctx.quadraticCurveTo(b.x + b.s * .45, b.y - b.s * .15 - w * .3, b.x + b.s, b.y - w); ctx.stroke();
+        }
+        if (flock.length && flock.every(b => b.x < -60 || b.x > W + 60)) flock = [];
+      }
+    };
+  }
+  const fx = (() => {
+    const items = $$("canvas.fx").map(cv => ({ cv, ctx: cv.getContext("2d"), eff: cv.dataset.fx === "birds" ? Birds(cv) : Petals(cv), panel: cv.closest(".panel") }));
+    items.forEach(it => it.eff.resize());
+    addEventListener("resize", () => items.forEach(it => it.eff.resize()));
+    let last = 0;
+    const loop = t => {
+      if (t - last > 15 && opened && !reduce) { last = t; for (const it of items) if (it.panel._on) it.eff.step(it.ctx, t); }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+    return { refresh() { items.forEach(it => it.eff.resize()); } };
+  })();
+
+  /* ---------------- butterflies ---------------- */
+  const BF = [["#f39c12", "#b85c00"], ["#3aa0d8", "#1b5f8c"], ["#e8607a", "#a2304a"]];
+  const bflySVG = ([c1, c2]) => `<svg viewBox="-24 -18 48 36" aria-hidden="true">
+    <g class="wl"><path d="M0 0C-6-14-22-16-22-6-22 2-12 4 0 2Z" fill="${c1}" stroke="${c2}" stroke-width="1.2"/><path d="M0 2C-10 4-18 10-14 15-10 19-3 12 0 4Z" fill="${c1}" stroke="${c2}" stroke-width="1.2"/><circle cx="-14" cy="-6" r="2.4" fill="#fff" opacity=".8"/></g>
+    <g class="wr"><path d="M0 0C6-14 22-16 22-6 22 2 12 4 0 2Z" fill="${c1}" stroke="${c2}" stroke-width="1.2"/><path d="M0 2C10 4 18 10 14 15 10 19 3 12 0 4Z" fill="${c1}" stroke="${c2}" stroke-width="1.2"/><circle cx="14" cy="-6" r="2.4" fill="#fff" opacity=".8"/></g>
+    <rect x="-1.3" y="-8" width="2.6" height="18" rx="1.3" fill="#3a2414"/></svg>`;
+  $$(".butterflies").forEach(box => {
+    const n = +box.dataset.count || 2, list = [];
+    for (let i = 0; i < n; i++) {
+      const el = document.createElement("div"); el.className = "bfly"; el.innerHTML = bflySVG(BF[i % BF.length]); box.appendChild(el);
+      list.push({ el, x: rnd(.15, .85), y: rnd(.35, .8), a: rnd(0, 6.28), sp: rnd(.0009, .0014), turn: 0 });
+      el.querySelectorAll(".wl,.wr").forEach(w => w.style.animationDelay = (-rnd(0, .3)).toFixed(2) + "s");
+    }
+    const host = box.closest(".panel");
+    const tick = () => {
+      if (host._on && !reduce) {
+        const W = box.clientWidth, H = box.clientHeight;
+        for (const b of list) {
+          b.turn += rnd(-.012, .012); b.turn *= .96; b.a += b.turn;
+          // steer back inside the area (x 8–92%, y 28–88%)
+          const tx = b.x < .08 ? 1 : b.x > .92 ? -1 : 0, ty = b.y < .28 ? 1 : b.y > .88 ? -1 : 0;
+          if (tx || ty) { const want = Math.atan2(ty, tx); b.a += Math.sin(want - b.a) * .05; }
+          b.x += Math.cos(b.a) * b.sp; b.y += Math.sin(b.a) * b.sp * (W / H) + Math.sin(performance.now() / 260 + b.x * 9) * .0006;
+          const deg = Math.cos(b.a) * 18;
+          b.el.style.transform = `translate(${(b.x * W).toFixed(1)}px, ${(b.y * H).toFixed(1)}px) translate(-50%,-50%) rotate(${deg.toFixed(1)}deg)`;
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  /* ---------------- keep one-line names inside the column ---------------- */
+  const fitAll = () => $$(".names, .person, .kicker").forEach(el => {
+    el.style.fontSize = "";
+    let fs = parseFloat(getComputedStyle(el).fontSize), n = 0;
+    while (el.scrollWidth > el.clientWidth + 1 && n++ < 40) { fs *= .96; el.style.fontSize = fs + "px"; }
+  });
+  (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(fitAll);
+  addEventListener("resize", fitAll);
+
+  /* ---------------- RSVP ---------------- */
+  const form = $("#rsvp");
+  if (form) {
+    const msg = $(".form-msg", form), guests = $(".guests", form), gi = $("input[name=guests]", form), send = $(".send", form);
+    const say = (t, err) => { msg.textContent = t; msg.classList.toggle("err", !!err); };
+    form.addEventListener("change", e => { if (e.target.name === "attending") guests.hidden = e.target.value !== "Yes"; });
+    $$("[data-step]", form).forEach(b => b.addEventListener("click", () => { gi.value = Math.max(1, Math.min(15, (+gi.value || 1) + +b.dataset.step)); }));
+    try {
+      const prev = JSON.parse(localStorage.getItem("rsvp-sent") || "null");
+      if (prev && prev.name) { form.classList.add("done"); say(`Thank you, ${prev.name}! Your RSVP is with us.`); }
+    } catch (_) {}
+    form.addEventListener("submit", async e => {
+      e.preventDefault();
+      const fd = new FormData(form), name = (fd.get("name") || "").toString().trim(), attending = fd.get("attending");
+      if (!name) { say("Please tell us your name.", true); $("input[name=name]", form).focus(); return; }
+      if (!attending) { say("Please choose whether you can attend.", true); return; }
+      const data = { name, attending, guests: attending === "Yes" ? (+gi.value || 1) : 0, message: (fd.get("message") || "").toString().trim(), page: location.href };
+      if (!C.rsvpEndpoint) { say("RSVPs open very soon — please check back in a day or two.", true); return; }
+      send.disabled = true; say("Sending…");
+      const thank = () => {
+        form.classList.add("done");
+        say(attending === "Yes" ? `Thank you, ${name}! We can't wait to celebrate with you.` : `Thank you, ${name}. You'll be missed — thank you for your blessings.`);
+        try { localStorage.setItem("rsvp-sent", JSON.stringify({ name, attending, at: Date.now() })); } catch (_) {}
+      };
+      try {
+        const r = await fetch(C.rsvpEndpoint, { method: "POST", body: JSON.stringify(data) });   // text/plain: no CORS preflight
+        const j = await r.json().catch(() => ({ ok: r.ok }));
+        if (j.ok !== false) thank(); else throw new Error(j.error || "failed");
+      } catch (err) {
+        // Google's reply can be unreadable to the browser even when the row was saved: if we're online, count it as sent.
+        if (navigator.onLine) thank();
+        else { send.disabled = false; say("You seem to be offline — please check your connection and try again.", true); }
+      }
+    });
+  }
+})();

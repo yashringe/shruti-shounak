@@ -194,7 +194,10 @@ main:has(.closing.current) .dots { opacity: .35; }
 .scratch.revealed .sc-foil { opacity: 0; pointer-events: none; }
 .sc-hint { margin-top: calc(1.2 * var(--u)); font: italic 600 calc(3.3 * var(--u))/1.2 var(--serif); color: #8b4a2a; text-shadow: 0 0 .5em rgba(255,244,230,.95); transition: opacity .5s; }
 .scratch.revealed .sc-hint { display: none; }
-.countdown { display: flex; justify-content: center; gap: calc(2 * var(--u)); margin-top: calc(2.2 * var(--u)); }
+.forever { display: table; margin: calc(1 * var(--u)) auto 0; padding: calc(.4 * var(--u)) calc(5 * var(--u)) calc(.8 * var(--u)); font: calc(5.8 * var(--u))/1.1 var(--script); color: var(--maroon);
+  background: radial-gradient(closest-side, rgba(255,246,232,.92) 55%, rgba(255,246,232,0)); 
+  text-shadow: 0 0 .35em rgba(255,248,236,.95), 0 0 .12em rgba(255,248,236,.95); animation: pop .7s .45s both; }
+.countdown { display: flex; justify-content: center; gap: calc(2 * var(--u)); margin-top: calc(1.6 * var(--u)); }
 .countdown > div { min-width: calc(12.5 * var(--u)); padding: calc(1.2 * var(--u)) calc(1 * var(--u)) calc(1 * var(--u)); border-radius: calc(1.8 * var(--u));
   background: rgba(255, 249, 238, .9); box-shadow: 0 .3em .9em rgba(90, 40, 10, .18), inset 0 0 0 1px rgba(160, 110, 40, .35);
   animation: pop .6s cubic-bezier(.2,.9,.3,1.3) both; }

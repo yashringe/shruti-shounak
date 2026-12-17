@@ -233,8 +233,42 @@
       }
     };
   }
+  // the shower on the names page after the date is scratched: small petals and flowers, steady and evenly spread
+  function Shower(cv) {
+    const host = cv.closest(".panel"), sp = [];
+    const sprite = (sz, draw) => { const c = document.createElement("canvas"); c.width = c.height = sz; const g = c.getContext("2d"); g.translate(sz / 2, sz / 2); draw(g, sz / 2 - 1); return c; };
+    const petal = col => sprite(48, (g, s) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, -s); g.bezierCurveTo(s * .9, -s * .7, s * .8, s * .6, 0, s); g.bezierCurveTo(-s * .8, s * .6, -s * .9, -s * .7, 0, -s); g.fill();
+      g.fillStyle = "rgba(255,255,255,.35)"; g.beginPath(); g.ellipse(-s * .2, -s * .25, s * .16, s * .42, .3, 0, 6.28); g.fill(); });
+    const flower = (n, col, edge, mid, round) => sprite(64, (g, s) => {
+      for (let i = 0; i < n; i++) { g.save(); g.rotate(i * 6.283 / n); g.fillStyle = col; g.strokeStyle = edge; g.lineWidth = 1.2; g.beginPath();
+        if (round) g.ellipse(0, -s * .55, s * .3, s * .45, 0, 0, 6.28); else { g.moveTo(0, 0); g.bezierCurveTo(s * .45, -s * .35, s * .25, -s, 0, -s); g.bezierCurveTo(-s * .25, -s, -s * .45, -s * .35, 0, 0); }
+        g.fill(); g.stroke(); g.restore(); }
+      g.fillStyle = mid; g.beginPath(); g.arc(0, 0, s * .22, 0, 6.28); g.fill(); });
+    sp.push([petal("#e8476a"), 3], [petal("#f49ab0"), 3], [petal("#c81d4e"), 2], [petal("#f2a03d"), 2],
+      [flower(12, "#f39a1e", "#d9730c", "#c4560a", true), 2], [flower(5, "#fffaf0", "#e8dcc4", "#f2c14e", false), 2], [flower(6, "#f7a8c0", "#e47a9b", "#f6d36b", false), 1]);
+    const pool = sp.flatMap(([c, w]) => Array(w).fill(c));
+    let W = 0, H = 0, P = [], N = 0, t0 = 0;
+    const make = (i, y) => { const fl = Math.random() < .3; return { i, x: (i + .2 + Math.random() * .6) / N * W, y, img: pool[(Math.random() * pool.length) | 0],
+      s: (fl ? rnd(.036, .048) : rnd(.028, .04)) * W, vy: rnd(.085, .105) * H, sw: rnd(.25, .5), ph: rnd(0, 6.28), vph: rnd(.015, .03), rot: rnd(0, 6.28), vr: rnd(-.025, .025), flip: !fl }; };
+    return {
+      resize() { W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; N = Math.round(Math.max(40, Math.min(72, W * H / 6000)));
+        const order = Array.from({ length: N }, (_, k) => k).sort(() => Math.random() - .5);
+        P = order.map((k, i) => make(i, H * .12 - (k / N) * H * 1.05)); t0 = 0; },
+      step(ctx, t) {
+        ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.clearRect(0, 0, W, H);
+        if (!host.querySelector(".scratch.revealed")) return;
+        const dt = t0 ? Math.min(.05, (t - t0) / 1000) : 0; t0 = t;
+        for (const p of P) {
+          p.ph += p.vph; p.y += p.vy * dt; p.x += Math.sin(p.ph) * p.sw; p.rot += p.vr;
+          if (p.y > H + 30) Object.assign(p, make(p.i, -30));
+          ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); if (p.flip) ctx.scale(1, .5 + .5 * Math.abs(Math.sin(p.ph)));
+          ctx.globalAlpha = .9; ctx.drawImage(p.img, -p.s / 2, -p.s / 2, p.s, p.s); ctx.restore();
+        }
+      }
+    };
+  }
   const fx = (() => {
-    const items = $$("canvas.fx").map(cv => ({ cv, ctx: cv.getContext("2d"), eff: cv.dataset.fx === "birds" ? Birds(cv) : Petals(cv), panel: cv.closest(".panel") }));
+    const items = $$("canvas.fx").map(cv => ({ cv, ctx: cv.getContext("2d"), eff: cv.dataset.fx === "birds" ? Birds(cv) : cv.dataset.fx === "shower" ? Shower(cv) : Petals(cv), panel: cv.closest(".panel") }));
     items.forEach(it => it.eff.resize());
     addEventListener("resize", () => items.forEach(it => it.eff.resize()));
     let last = 0;
@@ -324,7 +358,7 @@
       if (clear / n > .5) reveal();
     }
     function reveal() {
-      if (done) return; done = true; box.classList.add("revealed"); cd.hidden = false; tick(); setInterval(tick, 1000);
+      if (done) return; done = true; box.classList.add("revealed"); cd.hidden = false; const fv = $(".forever", box); if (fv) fv.hidden = false; tick(); setInterval(tick, 1000);
     }
     function tick() {
       let t = Math.max(0, TARGET - Date.now()) / 1000;

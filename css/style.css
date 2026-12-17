@@ -281,6 +281,16 @@ main:has(.panel.leaving) .base .mono { transform: translate(-50%, -50%) scale(1)
   background: rgba(58, 31, 18, .62); border: 1px solid rgba(240, 200, 140, .65); color: #f6d9a6;
   -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); box-shadow: 0 4px 14px rgba(0,0,0,.3); }
 .music svg { width: 22px; height: 22px; }
+/* the volume bar that drops down under the music button */
+.vol { position: fixed; z-index: 59; top: calc(max(12px, env(safe-area-inset-top)) + 54px); right: calc((100vw - var(--colw)) / 2 + 12px + 7px);
+  width: 32px; height: 124px; padding: 12px 0; box-sizing: border-box; border-radius: 16px; display: flex; justify-content: center; touch-action: none; cursor: pointer;
+  background: rgba(58, 31, 18, .55); border: 1px solid rgba(240, 200, 140, .45); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); box-shadow: 0 4px 14px rgba(0,0,0,.25);
+  opacity: 0; transform: translateY(-14px) scaleY(.6); transform-origin: top center; pointer-events: none; transition: opacity .3s, transform .35s cubic-bezier(.2,.8,.2,1); }
+.vol.show { opacity: 1; transform: none; pointer-events: auto; }
+.vol-track { position: relative; width: 4px; height: 100%; border-radius: 2px; background: rgba(246, 217, 166, .25); }
+.vol-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--v, .6) * 100%); border-radius: 2px; background: linear-gradient(#ffe3a3, #d9a24e); }
+.vol-knob { position: absolute; left: 50%; bottom: calc(var(--v, .6) * 100%); width: 12px; height: 12px; margin: 0 0 -6px -6px; border-radius: 50%;
+  background: #ffe3a3; box-shadow: 0 0 0 3px rgba(255, 227, 163, .25), 0 1px 4px rgba(0,0,0,.4); }
 .music .note { fill: currentColor; }
 .music .slash { stroke: currentColor; fill: none; }
 .music[aria-pressed="true"] .slash { display: none; }

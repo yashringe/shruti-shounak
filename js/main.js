@@ -155,14 +155,35 @@
   if (C.music) {
     fetch(C.music, { method: "HEAD" }).then(r => { if (r.ok) { musicOK = true; au.src = C.music; au.preload = "auto"; btn.hidden = false; } }).catch(() => {});
   }
+  // volume runs through Web Audio where possible, because iPhones ignore audio.volume
+  const vol = $("#vol");
+  let level = .6, actx = null, gain = null, volTimer = 0;
+  const applyVol = () => { if (gain) gain.gain.value = level; else au.volume = level; vol.style.setProperty("--v", level); vol.setAttribute("aria-valuenow", Math.round(level * 100)); };
+  function ensureCtx() {
+    if (actx) { if (actx.state === "suspended") actx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    try { actx = new AC(); gain = actx.createGain(); actx.createMediaElementSource(au).connect(gain).connect(actx.destination); au.volume = 1; } catch (e) { actx = gain = null; }
+  }
+  const showVol = () => { vol.classList.add("show"); vol.setAttribute("aria-hidden", "false"); vol.tabIndex = 0; clearTimeout(volTimer); volTimer = setTimeout(hideVol, 3500); };
+  const hideVol = () => { vol.classList.remove("show"); vol.setAttribute("aria-hidden", "true"); vol.tabIndex = -1; };
   function startMusic() {
     if (!musicOK) return;
-    au.volume = .55; wantMusic = true;
+    ensureCtx(); applyVol(); wantMusic = true;
     const p = au.play(); if (p) p.then(() => setPressed(true)).catch(() => setPressed(false));
   }
   btn.addEventListener("click", () => {
     if (au.paused) startMusic(); else { au.pause(); wantMusic = false; setPressed(false); }
+    showVol();
   });
+  const setFromY = y => { const r = $(".vol-track", vol).getBoundingClientRect(); level = Math.max(0, Math.min(1, (r.bottom - y) / r.height)); applyVol(); showVol(); };
+  vol.addEventListener("pointerdown", e => { vol.setPointerCapture(e.pointerId); setFromY(e.clientY); e.stopPropagation(); });
+  vol.addEventListener("pointermove", e => { if (vol.hasPointerCapture(e.pointerId)) setFromY(e.clientY); });
+  vol.addEventListener("wheel", e => { e.preventDefault(); e.stopPropagation(); level = Math.max(0, Math.min(1, level - Math.sign(e.deltaY) * .05)); applyVol(); showVol(); }, { passive: false });
+  vol.addEventListener("keydown", e => {
+    const d = { ArrowUp: .05, ArrowRight: .05, ArrowDown: -.05, ArrowLeft: -.05 }[e.key]; if (d == null) return;
+    e.preventDefault(); e.stopPropagation(); level = Math.max(0, Math.min(1, level + d)); applyVol(); showVol();
+  });
+  applyVol();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { if (!au.paused) au.pause(); }
     else if (wantMusic) au.play().catch(() => {});

@@ -196,6 +196,9 @@
 <button id="music" class="music" type="button" aria-label="Play music" aria-pressed="false" hidden>
   <svg viewBox="0 0 24 24" aria-hidden="true"><path class="note" d="M9 18.5a2.5 2.5 0 1 1-2-2.45V5.5l11-2v11a2.5 2.5 0 1 1-2-2.45V7.1l-7 1.27z"/><path class="slash" d="M3 3l18 18" stroke-width="2"/></svg>
 </button>
+<div class="vol" id="vol" role="slider" tabindex="-1" aria-label="Music volume" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="60" aria-hidden="true">
+  <div class="vol-track"><div class="vol-fill"></div><div class="vol-knob"></div></div>
+</div>
 <audio id="bgm" loop preload="none"></audio>
 
 <script src="js/config.js"></script>

@@ -49,7 +49,7 @@
   const playV = v => { if (!v) return; loadV(v); if (v.hasAttribute("data-once") && v.ended) v.currentTime = 0; const p = v.play(); if (p) p.catch(() => {}); };
   /* ---------------- the deck: one gesture = one scene ---------------- */
   const stage = $("#invite"), panels = $$(".panel"), dots = $(".dots");
-  let cur = 0, busy = false;
+  let cur = 0, busy = false, autoEl = 0;
   panels[0]._on = false;
   panels.forEach((p, i) => {
     const b = document.createElement("button"); b.type = "button";
@@ -66,7 +66,7 @@
     to.classList.remove("in"); to.classList.add("current", "entering"); to._on = true;
     const sc = $(".scroller", to); if (sc) sc.scrollTop = 0;
     const v = $("video", to); if (v) { loadV(v); if (v.hasAttribute("data-once")) v.currentTime = 0; const p = v.play(); if (p) p.catch(() => {}); }
-    cur = i; markDots(); warm(i);
+    cur = i; autoEl = 0; markDots(); warm(i);
     setTimeout(() => to.classList.add("in"), reduce ? 0 : 950);
     setTimeout(() => {
       from.classList.remove("leaving", "in"); from._on = false;
@@ -96,7 +96,7 @@
   // touch: any vertical swipe, light or strong, moves exactly one scene
   let tY = null, tX = 0, tSc = null, tTop = 0;
   stage.addEventListener("touchstart", e => {
-    if (e.touches.length !== 1) { tY = null; return; }
+    if (e.touches.length !== 1 || (e.target.closest && e.target.closest(".sc-card"))) { tY = null; return; }
     tY = e.touches[0].clientY; tX = e.touches[0].clientX; tSc = scrollerOf(e.target); tTop = tSc ? tSc.scrollTop : 0;
   }, { passive: true });
   stage.addEventListener("touchmove", e => { if (opened && !tSc) e.preventDefault(); }, { passive: false });
@@ -126,8 +126,27 @@
     for (let i = 0; i < 16; i++) g += `<ellipse cx="100" cy="52" rx="9" ry="30" transform="rotate(${i * 22.5} 100 100)"/>`;
     for (let i = 0; i < 8; i++) g += `<path d="M100 8 L108 30 L100 40 L92 30Z" transform="rotate(${i * 45 + 22.5} 100 100)"/>`;
     for (let i = 0; i < 32; i++) { const a = i * Math.PI / 16; g += `<circle cx="${(100 + 92 * Math.cos(a)).toFixed(1)}" cy="${(100 + 92 * Math.sin(a)).toFixed(1)}" r="1.6" fill="#e7b75b" stroke="none"/>`; }
-    $(".base").innerHTML = `<svg viewBox="0 0 200 200" fill="none" stroke="#e7b75b" stroke-width=".7"><circle cx="100" cy="100" r="96"/><circle cx="100" cy="100" r="84"/><circle cx="100" cy="100" r="22"/><circle cx="100" cy="100" r="12"/>${g}</svg>`;
+    $(".base").insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 200 200" fill="none" stroke="#e7b75b" stroke-width=".7"><circle cx="100" cy="100" r="96"/><circle cx="100" cy="100" r="84"/><circle cx="100" cy="100" r="22"/><circle cx="100" cy="100" r="12"/>${g}</svg>`);
   })();
+
+  /* ---------------- auto-play: next scene every 10 s; any touch, scroll or key restarts the count ---------------- */
+  const AUTO_MS = 10000, ab = $("#auto"), ring = $(".ring", ab), RL = 131.95;
+  let autoOn = true, lastT = 0;
+  const autoReset = () => { autoEl = 0; };
+  const setAuto = on => { autoOn = on; autoEl = 0; ab.setAttribute("aria-pressed", on ? "true" : "false"); ab.setAttribute("aria-label", on ? "Pause auto-play" : "Play auto-play"); };
+  ab.addEventListener("click", () => setAuto(!autoOn));
+  ["wheel", "touchstart", "keydown", "pointerdown"].forEach(ev => addEventListener(ev, e => { if (e.target !== ab && !ab.contains(e.target)) autoReset(); }, { passive: true }));
+  (function tickAuto(t) {
+    const dt = Math.min(100, t - lastT); lastT = t;
+    const last = cur >= panels.length - 1;
+    ab.hidden = !opened || last;
+    if (opened && autoOn && !busy && !last && !document.hidden) {
+      autoEl += dt;
+      if (autoEl >= AUTO_MS) { autoEl = 0; step(1); }
+    }
+    ring.style.strokeDashoffset = (RL * (1 - Math.min(1, autoEl / AUTO_MS))).toFixed(1);
+    requestAnimationFrame(tickAuto);
+  })(0);
 
   /* ---------------- music ---------------- */
   const btn = $("#music"), au = $("#bgm");
@@ -260,13 +279,66 @@
   });
 
   /* ---------------- keep one-line names inside the column ---------------- */
-  const fitAll = () => $$(".names, .person, .kicker").forEach(el => {
+  const fitAll = () => $$(".names, .person, .kicker, .ev-haldi .ev-title").forEach(el => {
     el.style.fontSize = "";
     let fs = parseFloat(getComputedStyle(el).fontSize), n = 0;
     while (el.scrollWidth > el.clientWidth + 1 && n++ < 40) { fs *= .96; el.style.fontSize = fs + "px"; }
   });
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(fitAll);
   addEventListener("resize", fitAll);
+
+  /* ---------------- scratch-to-reveal date + countdown ---------------- */
+  (() => {
+    const box = $(".scratch"); if (!box) return;
+    const cv = $(".sc-foil", box), card = $(".sc-card", box), ctx = cv.getContext("2d", { willReadFrequently: true });
+    const cd = $(".countdown", box), TARGET = Date.parse("2027-02-10T11:34:00+05:30");   // Mangalashtak muhurat, India time
+    let done = false, drawing = false, last = null, moves = 0;
+    function paint() {
+      if (done) return;
+      const w = card.clientWidth, h = card.clientHeight, d = Math.min(2, devicePixelRatio || 1);
+      if (!w || !h) return;
+      cv.width = w * d; cv.height = h * d; ctx.setTransform(d, 0, 0, d, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+      const g = ctx.createLinearGradient(0, 0, w, h);
+      g.addColorStop(0, "#b8862e"); g.addColorStop(.25, "#f3d98b"); g.addColorStop(.5, "#c99a3d"); g.addColorStop(.75, "#f6e3a1"); g.addColorStop(1, "#a8741f");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "rgba(255,255,255,.35)";
+      for (let i = 0; i < 70; i++) { ctx.beginPath(); ctx.arc(Math.random() * w, Math.random() * h, Math.random() * 1.4 + .3, 0, 6.28); ctx.fill(); }
+      ctx.strokeStyle = "rgba(110,60,10,.35)"; ctx.lineWidth = 1; ctx.strokeRect(5, 5, w - 10, h - 10);
+      ctx.fillStyle = "#6b3d0c"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `600 ${Math.round(h * .26)}px "Cormorant Garamond", Georgia, serif`;
+      ctx.fillText("✦  Scratch here  ✦", w / 2, h / 2);
+    }
+    const pos = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    function scratch(p) {
+      const r = Math.max(14, card.clientHeight * .22);
+      ctx.globalCompositeOperation = "destination-out"; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = r * 2;
+      ctx.beginPath(); ctx.moveTo((last || p).x, (last || p).y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, 6.28); ctx.fill();
+      last = p;
+      if (++moves % 6 === 0) check();
+    }
+    function check() {
+      const { width: W, height: H } = cv, data = ctx.getImageData(0, 0, W, H).data; let clear = 0, n = 0;
+      for (let i = 3; i < data.length; i += 4 * 23) { n++; if (data[i] < 60) clear++; }
+      if (clear / n > .5) reveal();
+    }
+    function reveal() {
+      if (done) return; done = true; box.classList.add("revealed"); cd.hidden = false; tick(); setInterval(tick, 1000);
+    }
+    function tick() {
+      let t = Math.max(0, TARGET - Date.now()) / 1000;
+      const v = { d: Math.floor(t / 86400), h: Math.floor(t % 86400 / 3600), m: Math.floor(t % 3600 / 60), s: Math.floor(t % 60) };
+      $$("[data-cd]", cd).forEach(b => { b.textContent = String(v[b.dataset.cd]).padStart(b.dataset.cd === "d" ? 1 : 2, "0"); });
+    }
+    cv.addEventListener("pointerdown", e => { if (done) return; drawing = true; last = null; cv.setPointerCapture(e.pointerId); scratch(pos(e)); e.preventDefault(); });
+    cv.addEventListener("pointermove", e => { if (drawing) { scratch(pos(e)); e.preventDefault(); } });
+    const end = () => { if (drawing) { drawing = false; last = null; check(); } };
+    cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+    cv.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
+    paint(); addEventListener("resize", paint);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(paint);
+  })();
 
   /* ---------------- RSVP ---------------- */
   const form = $("#rsvp");
